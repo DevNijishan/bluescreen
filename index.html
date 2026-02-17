@@ -1,0 +1,243 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Windows Update</title>
+    <style>
+        :root {
+            --win-blue: #0078D7;
+            --bsod-blue: #0078D7; /* Windows 11 uses a slightly lighter blue than Win10 */
+            --font-stack: "Segoe UI Variable", "Segoe UI", "Segoe UI Web", -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif;
+        }
+
+        body, html {
+            margin: 0;
+            padding: 0;
+            height: 100%;
+            width: 100%;
+            background-color: black;
+            color: white;
+            font-family: var(--font-stack);
+            overflow: hidden;
+            user-select: none;
+            cursor: none; /* Hide cursor for realism */
+        }
+
+        /* --- STAGE 1: BLACK SCREEN (Sleep Mode) --- */
+        #black-screen {
+            position: fixed;
+            top: 0; left: 0;
+            width: 100%; height: 100%;
+            background: black;
+            z-index: 3000;
+            cursor: default;
+        }
+
+        /* --- STAGE 2: UPDATE SCREEN --- */
+        #update-screen {
+            display: none;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            height: 100%;
+            background-color: black; /* Win 11 updates often have black backgrounds */
+            text-align: center;
+        }
+
+        /* The Spinner */
+        .ring {
+            display: inline-block;
+            width: 48px;
+            height: 48px;
+            margin-bottom: 45px;
+        }
+        .ring:after {
+            content: " ";
+            display: block;
+            width: 40px;
+            height: 40px;
+            margin: 4px;
+            border-radius: 50%;
+            border: 4px solid #fff;
+            border-color: #fff transparent #fff transparent;
+            animation: ring 1.2s linear infinite;
+        }
+        @keyframes ring {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+
+        #update-screen h1 {
+            font-weight: 300;
+            font-size: 24px;
+            margin-bottom: 8px;
+            letter-spacing: 0.5px;
+        }
+
+        #update-screen p {
+            font-size: 14px;
+            color: #ccc;
+            margin-top: 15px;
+        }
+
+        /* --- STAGE 3: BSOD (Blue Screen) --- */
+        #bsod-screen {
+            display: none;
+            height: 100%;
+            background-color: var(--bsod-blue);
+            padding: 100px 120px;
+            box-sizing: border-box;
+            font-size: 18px;
+        }
+
+        .sad-face {
+            font-size: 140px;
+            margin-bottom: 40px;
+            font-weight: 300;
+        }
+
+        .bsod-title {
+            font-size: 26px;
+            margin-bottom: 30px;
+            line-height: 1.4;
+            max-width: 800px;
+        }
+
+        .percentage {
+            margin-bottom: 40px;
+            font-size: 22px;
+        }
+
+        .qr-section {
+            display: flex;
+            align-items: center;
+            margin-top: 30px;
+        }
+
+        .qr-code {
+            width: 130px;
+            height: 130px;
+            background: white;
+            margin-right: 25px;
+            padding: 8px;
+        }
+
+        .stop-code {
+            font-size: 13px;
+            line-height: 1.6;
+            color: #f0f0f0;
+        }
+        
+        .stop-code a { color: white; text-decoration: none; }
+
+    </style>
+</head>
+<body>
+
+    <div id="black-screen"></div>
+
+    <div id="update-screen">
+        <div class="ring"></div>
+        <h1>Working on updates <span id="percent">0</span>%</h1>
+        <p>Please keep your computer on.</p>
+        <p style="margin-top: 50px; opacity: 0.7;">Your computer may restart a few times.</p>
+    </div>
+
+    <div id="bsod-screen">
+        <div class="sad-face">:(</div>
+        <div class="bsod-title">
+            Your device ran into a problem and needs to restart. We're just collecting some error info, and then we'll restart for you.
+        </div>
+        <div class="percentage"><span id="bsod-val">0</span>% complete</div>
+
+        <div class="qr-section">
+            <img class="qr-code" src="https://api.qrserver.com/v1/create-qr-code/?size=150x150&data=https://youtu.be/dQw4w9WgXcQ?autoplay=1" alt="QR Code">
+            <div class="stop-code">
+                For more information about this issue and possible fixes, visit https://www.windows.com/stopcode<br><br>
+                If you call a support person, give them this info:<br>
+                Stop code: CRITICAL_PROCESS_DIED
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // DOM Elements
+        const blackScreen = document.getElementById('black-screen');
+        const updateScreen = document.getElementById('update-screen');
+        const bsodScreen = document.getElementById('bsod-screen');
+        const percentText = document.getElementById('percent');
+        const bsodVal = document.getElementById('bsod-val');
+
+        let step = 0; // 0=Sleep, 1=Update, 2=BSOD
+
+        // --- TRIGGER 1: Wake from "Sleep" ---
+        // Clicking anywhere on the black screen starts the update
+        blackScreen.addEventListener('click', () => {
+            if (step === 0) {
+                // Request Full Screen
+                document.documentElement.requestFullscreen().catch(e => console.log(e));
+                
+                // Switch to Update Screen
+                blackScreen.style.display = 'none';
+                updateScreen.style.display = 'flex';
+                step = 1;
+                
+                // Start the slow counter
+                startUpdateCounter();
+            }
+        });
+
+        // --- TRIGGER 2: Key Press causes Crash ---
+        // Pressing ANY key during update triggers BSOD
+        document.addEventListener('keydown', (e) => {
+            if (step === 1) {
+                e.preventDefault(); // Stop them from exiting full screen easily
+                triggerBSOD();
+            }
+        });
+
+        // --- Logic ---
+        
+        function startUpdateCounter() {
+            let p = 0;
+            // A randomized loop to make it look "stuck" occasionally
+            const interval = setInterval(() => {
+                if (step !== 1) { clearInterval(interval); return; }
+                
+                // Randomly decide whether to increment
+                if (Math.random() > 0.6) {
+                    p++;
+                }
+                
+                // Hard stuck at 30% and 90%
+                if (p === 30 && Math.random() > 0.1) p = 29; 
+                if (p > 99) p = 99;
+
+                percentText.innerText = p;
+            }, 1000); // Check every second
+        }
+
+        function triggerBSOD() {
+            step = 2;
+            updateScreen.style.display = 'none';
+            bsodScreen.style.display = 'block';
+            
+            // BSOD Counter usually goes fast then hangs at 100
+            let p = 0;
+            const interval = setInterval(() => {
+                p += Math.floor(Math.random() * 5) + 1;
+                if (p >= 100) {
+                    p = 100;
+                    clearInterval(interval);
+                }
+                bsodVal.innerText = p;
+            }, 300);
+        }
+
+        // Prevent Right Click
+        document.addEventListener('contextmenu', event => event.preventDefault());
+
+    </script>
+</body>
+</html>
